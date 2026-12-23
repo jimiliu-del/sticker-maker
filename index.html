@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>貼紙機</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="貼紙機">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f6efe2">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  :root { --bg:#f6efe2; --card:#fffdf8; --ink:#2b2622; --muted:#7b7268; --accent:#b8743a; --line:#e6dccb; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+    font: 17px/1.5 -apple-system, "PingFang TC", "Noto Sans TC", sans-serif;
+    padding: env(safe-area-inset-top) 16px calc(110px + env(safe-area-inset-bottom)); }
+  header { padding: 18px 0 6px; }
+  h1 { font-size: 26px; margin: 0; }
+  .sub { color: var(--muted); font-size: 14px; margin: 2px 0 0; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin:12px 0; }
+  .add { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+  .bigbtn { display:flex; align-items:center; justify-content:center; text-align:center; min-height:64px;
+    border-radius:14px; border:2px dashed var(--accent); color:var(--accent); font-weight:600; background:#fff; padding:8px; }
+  #file { display:none; }
+  #pasteZone { outline:none; -webkit-user-select:text; user-select:text; }
+  #pasteZone:empty::before { content: "長按這裡 → 貼上"; }
+  details summary { font-weight:600; cursor:pointer; }
+  .set { display:grid; grid-template-columns: 6em 1fr auto; gap:10px 8px; align-items:center; margin-top:10px; }
+  select, input[type=range] { width:100%; font-size:16px; }
+  select { padding:8px; border-radius:10px; border:1px solid var(--line); background:#fff; }
+  #list { display:grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:8px; }
+  .preview { aspect-ratio: 4/3; background:#fff; border-radius:8px; display:flex; align-items:center; justify-content:center; overflow:hidden;
+    background-image: linear-gradient(45deg,#eee 25%,transparent 25%,transparent 75%,#eee 75%), linear-gradient(45deg,#eee 25%,transparent 25%,transparent 75%,#eee 75%);
+    background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+  .preview canvas { width:100%; height:100%; object-fit:contain; image-rendering: pixelated; background:#fff; }
+  .status { color:var(--muted); font-size:13px; padding:8px; text-align:center; }
+  .row { display:flex; align-items:center; gap:6px; margin-top:6px; font-size:15px; }
+  .row button { min-width:36px; height:36px; border-radius:10px; border:1px solid var(--line); background:#fff; font-size:18px; color:var(--ink); }
+  .row .del { font-size:13px; color:#b33; min-width:auto; padding:0 10px; }
+  .sp { flex:1; }
+  #empty { color:var(--muted); text-align:center; padding:24px 0; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:rgba(255,253,248,.96); border-top:1px solid var(--line);
+    padding:10px 16px calc(10px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:6px; backdrop-filter: blur(8px); }
+  .bar .btns { display:flex; gap:10px; }
+  .bar button { flex:1; height:50px; border-radius:14px; border:0; font-size:17px; font-weight:600; }
+  .primary { background:var(--accent); color:#fff; }
+  .secondary { background:#ede3d2; color:var(--ink); }
+  #btArea:not([hidden]) { display:contents; }
+  button:disabled { opacity:.45; }
+  #printerState { font-size:13px; color:var(--muted); text-align:center; min-height:1em; }
+  ol { padding-left: 1.3em; margin: 8px 0 0; } li { margin: 4px 0; }
+  .tip { font-size:14px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🦍 貼紙機</h1>
+  <p class="sub">截圖 → 自動去背 → 印成 NIIMBOT 貼紙</p>
+</header>
+
+<section class="panel">
+  <div class="add">
+    <label class="bigbtn" for="file">📷 從相簿選圖<br>（可一次選多張）</label>
+    <div class="bigbtn" id="pasteZone" contenteditable="true" inputmode="none"></div>
+  </div>
+  <p class="tip">最快去背法：在「照片」裡<b>長按角色</b> → 拷貝 → 回來這裡「貼上」。<br>直接選原本的截圖也可以，網頁會自動去背（第一次要下載模型，約 1 分鐘）。</p>
+  <input id="file" type="file" accept="image/*" multiple>
+</section>
+
+<section class="panel">
+  <details>
+    <summary>⚙️ 設定（紙張、深淺）</summary>
+    <div class="set">
+      <span>標籤尺寸</span>
+      <select id="size"><option value="40x30">40×30 mm</option><option value="50x30">50×30 mm</option><option value="50x50">50×50 mm</option><option value="30x20">30×20 mm</option></select><span></span>
+      <span>紙張</span>
+      <select id="paper"><option value="clear">透明貼紙</option><option value="white">白色貼紙</option></select><span></span>
+      <span>印字深淺</span>
+      <input id="density" type="range" min="1" max="5" step="1"><b id="densityVal"></b>
+      <span>圖案深淺</span>
+      <input id="lightness" type="range" min="0.25" max="0.75" step="0.05"><span class="tip">淡↔深</span>
+      <span>外框粗細</span>
+      <input id="outline" type="range" min="0" max="10" step="1"><span></span>
+    </div>
+    <p class="tip">透明貼紙建議印字深淺 5；白色貼紙 3。</p>
+  </details>
+</section>
+
+<div id="list"></div>
+<div id="empty">還沒有圖片</div>
+
+<section class="panel" id="noBtArea">
+  <details>
+    <summary>🖨️ 怎麼印？</summary>
+    <ol>
+      <li>按下方「存到相簿」→ 儲存影像。</li>
+      <li>打開 <b>NIIMBOT（精臣）App</b> → 新建標籤，尺寸選跟紙一樣（40×30）。</li>
+      <li>插入 → 圖片 → 選剛存的貼紙，拉滿整張標籤。</li>
+      <li>列印濃度：透明紙選最深。按列印。</li>
+    </ol>
+    <p class="tip">想在這頁直接印？用 App Store 的 <b>Bluefy</b> 瀏覽器開這個網址，就會出現「連接印表機」按鈕。</p>
+  </details>
+</section>
+
+<div class="bar">
+  <div id="printerState"></div>
+  <div class="btns">
+    <button id="saveBtn" class="secondary" disabled>存到相簿</button>
+    <span id="btArea" hidden>
+      <button id="connectBtn" class="primary">連接印表機</button>
+      <button id="printBtn" class="primary" hidden disabled>全部列印</button>
+    </span>
+  </div>
+</div>
+
+<script src="niimbluelib.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

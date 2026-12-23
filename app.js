@@ -1,4 +1,5 @@
-import { cropSubject, toThermal, hasTransparency } from "./thermal.js";
+import { toThermal, hasTransparency } from "./thermal.js";
+import { toCanvas, flatBackground, splitSubjects, makeSubject, subjectCanvas, tapEdit, rgbOf } from "./segment.js";
 
 const $ = (s) => document.querySelector(s);
 const DPI = 300;
@@ -57,18 +58,9 @@ async function removeBg(blob, onProgress) {
   });
 }
 
-async function shrink(blob, max = 1280) {
-  const bmp = await createImageBitmap(blob);
-  const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
-  const c = document.createElement("canvas");
-  c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
-  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-  return c;
-}
-
 const toBlob = (c) => new Promise((r) => c.toBlob(r, "image/png"));
 
-async function addImage(blob) {
+function newCard() {
   const item = { id: nextId++, qty: 1 };
   item.el = document.createElement("div");
   item.el.className = "card";
@@ -79,29 +71,104 @@ async function addImage(blob) {
       <span class="qty">1</span> 張
       <button class="plus" aria-label="多一張">＋</button>
       <span class="sp"></span>
+      <button class="edit" aria-label="修圖" hidden>修圖</button>
       <button class="del" aria-label="刪除">刪除</button>
     </div>`;
   $("#list").appendChild(item.el);
   items.push(item);
   const qtyEl = item.el.querySelector(".qty");
-  item.el.querySelector(".minus").onclick = () => { item.qty = Math.max(1, item.qty - 1); qtyEl.textContent = item.qty; };
-  item.el.querySelector(".plus").onclick = () => { item.qty = Math.min(20, item.qty + 1); qtyEl.textContent = item.qty; };
+  item.el.querySelector(".minus").onclick = () => { item.qty = Math.max(1, item.qty - 1); qtyEl.textContent = item.qty; refreshButtons(); };
+  item.el.querySelector(".plus").onclick = () => { item.qty = Math.min(20, item.qty + 1); qtyEl.textContent = item.qty; refreshButtons(); };
   item.el.querySelector(".del").onclick = () => { items = items.filter((x) => x !== item); item.el.remove(); refreshButtons(); };
-  const status = (t) => { const s = item.el.querySelector(".status"); if (s) s.textContent = t; };
+  item.el.querySelector(".edit").onclick = () => openEditor(item);
+  item.status = (t) => { const s = item.el.querySelector(".status"); if (s) s.textContent = t; };
+  return item;
+}
+
+function finishItem(item, s) {
+  item.s = s;
+  item.subject = subjectCanvas(s);
+  item.el.querySelector(".edit").hidden = false;
+  render(item);
+}
+
+async function addImage(blob) {
+  const first = newCard();
   try {
-    const img = await shrink(blob);
-    let cut = img;
-    if (!hasTransparency(img)) {
-      const out = await removeBg(await toBlob(img), status);
-      cut = await createImageBitmap(out);
+    const bmp = await createImageBitmap(blob);
+    const full = toCanvas(bmp);
+    const w = full.width, h = full.height, N = w * h;
+    const { rgb, data } = rgbOf(full);
+    let fg, bg = null;
+    if (hasTransparency(full)) {
+      // 已用 iPhone 長按去背過
+      fg = new Uint8Array(N); for (let i = 0; i < N; i++) fg[i] = data[i * 4 + 3] > 128 ? 1 : 0;
+      // 去背圖的透明處是黑色，補成白色避免邊緣發黑
+      const ctx = full.getContext("2d"); ctx.globalCompositeOperation = "destination-over"; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h);
+    } else {
+      first.status("找背景色…");
+      await new Promise((r) => setTimeout(r, 20));
+      const flat = flatBackground(rgb, w, h);
+      if (flat.ok) {
+        bg = flat.bg; fg = new Uint8Array(N); for (let i = 0; i < N; i++) fg[i] = bg[i] ? 0 : 1;
+      } else {
+        // 背景太複雜：改用 AI 去背
+        const out = await createImageBitmap(await removeBg(await toBlob(full), first.status));
+        const a = toCanvas(out, Math.max(w, h));
+        const ad = a.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+        fg = new Uint8Array(N); for (let i = 0; i < N; i++) fg[i] = ad[i * 4 + 3] > 128 ? 1 : 0;
+      }
     }
-    item.subject = cropSubject(cut);
-    render(item);
+    const subs = splitSubjects(fg, bg, w, h);
+    if (!subs.length) throw new Error("找不到角色，換一張圖試試");
+    subs.forEach((sub, k) => finishItem(k === 0 ? first : newCard(), makeSubject(full, sub)));
   } catch (e) {
     console.error(e);
-    status("失敗：" + (e.message || e));
+    first.status("失敗：" + (e.message || e));
   }
   refreshButtons();
+}
+
+// ---------- 修圖：點一下擦掉 / 補回 ----------
+let ed = null;
+function openEditor(item) {
+  const s = item.s;
+  ed = { item, mode: "erase", undo: [] };
+  const cv = $("#edCanvas"); cv.width = s.w; cv.height = s.h;
+  drawEditor();
+  $("#editor").showModal();
+  setMode("erase");
+}
+function drawEditor() {
+  const { s } = ed.item; const cv = $("#edCanvas"); const ctx = cv.getContext("2d");
+  const d = s.src.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, s.w, s.h);
+  for (let i = 0; i < s.w * s.h; i++) if (!s.mask[i]) {
+    // 被去掉的地方：淡淡顯示＋紫色，方便看出來
+    d.data[i * 4] = (d.data[i * 4] * 0.25 + 255 * 0.75) | 0;
+    d.data[i * 4 + 1] = (d.data[i * 4 + 1] * 0.25 + 0) | 0;
+    d.data[i * 4 + 2] = (d.data[i * 4 + 2] * 0.25 + 255 * 0.75) | 0;
+  }
+  ctx.putImageData(d, 0, 0);
+}
+function setMode(m) {
+  ed.mode = m;
+  $("#edErase").classList.toggle("on", m === "erase");
+  $("#edRestore").classList.toggle("on", m === "restore");
+}
+function edTap(e) {
+  const cv = $("#edCanvas"); const r = cv.getBoundingClientRect();
+  const x = Math.floor((e.clientX - r.left) / r.width * cv.width);
+  const y = Math.floor((e.clientY - r.top) / r.height * cv.height);
+  if (x < 0 || y < 0 || x >= cv.width || y >= cv.height) return;
+  const before = ed.item.s.mask.slice();
+  if (tapEdit(ed.item.s, x, y, ed.mode)) { ed.undo.push(before); drawEditor(); }
+}
+function closeEditor(apply) {
+  if (!apply && ed.undo.length) ed.item.s.mask = ed.undo[0];
+  $("#editor").close();
+  const it = ed.item; ed = null;
+  it.subject = subjectCanvas(it.s);
+  if (it.subject) render(it);
 }
 
 function addFiles(files) { [...files].filter((f) => f.type.startsWith("image/")).forEach(addImage); }
@@ -198,6 +265,12 @@ $("#pasteZone").addEventListener("paste", (e) => {
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => { e.preventDefault(); addFiles(e.dataTransfer.files); });
 $("#saveBtn").onclick = saveAll;
+$("#edCanvas").addEventListener("click", edTap);
+$("#edErase").onclick = () => setMode("erase");
+$("#edRestore").onclick = () => setMode("restore");
+$("#edUndo").onclick = () => { if (ed.undo.length) { ed.item.s.mask = ed.undo.pop(); drawEditor(); } };
+$("#edDone").onclick = () => closeEditor(true);
+$("#edCancel").onclick = () => closeEditor(false);
 if (canBT) {
   $("#btArea").hidden = false; $("#noBtArea").hidden = true;
   $("#connectBtn").onclick = connect;

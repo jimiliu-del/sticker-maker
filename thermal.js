@@ -26,6 +26,21 @@ function boxFilter(src, w, h, r, isMax) {
 const dilate = (m, w, h, r) => boxFilter(m, w, h, r, true);
 const erode = (m, w, h, r) => boxFilter(m, w, h, r, false);
 
+function labelSizes(mask, w, h) {
+  const lab = new Int32Array(w * h); const sizes = [0]; let n = 0; const st = [];
+  for (let i = 0; i < w * h; i++) {
+    if (!mask[i] || lab[i]) continue;
+    n++; let size = 0; st.push(i); lab[i] = n;
+    while (st.length) { const p = st.pop(); size++; const x = p % w;
+      if (x > 0 && mask[p - 1] && !lab[p - 1]) { lab[p - 1] = n; st.push(p - 1); }
+      if (x < w - 1 && mask[p + 1] && !lab[p + 1]) { lab[p + 1] = n; st.push(p + 1); }
+      if (p >= w && mask[p - w] && !lab[p - w]) { lab[p - w] = n; st.push(p - w); }
+      if (p < w * (h - 1) && mask[p + w] && !lab[p + w]) { lab[p + w] = n; st.push(p + w); } }
+    sizes.push(size);
+  }
+  return { lab, sizes };
+}
+
 // 只留大塊（角色），丟掉零碎雜點
 function keepBigBlobs(mask, w, h, ratio = 0.08) {
   const lab = new Int32Array(w * h); const sizes = [0]; let n = 0;
@@ -105,35 +120,34 @@ export function toThermal(subject, opt) {
   const ac = new Float32Array(N);
   for (let i = 0; i < N; i++) ac[i] = Math.min(255, Math.max(0, (lum[i] - lo) * 255 / (hi - lo)));
 
-  // 細線：深色但不是大片
+  // 深色：小塊（眼珠、鼻孔、嘴巴、細線）印全黑；大片（黑毛）才用網點
   const dark = new Uint8Array(N);
-  for (let i = 0; i < N; i++) dark[i] = lum[i] < 55 ? 1 : 0;
-  const thick = dilate(erode(dark, w, h, 4), w, h, 4);
-
-  const g = new Float32Array(N);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  let areaA = 0;
+  for (let i = 0; i < N; i++) { dark[i] = alpha[i] && lum[i] < 60 ? 1 : 0; areaA += alpha[i]; }
+  const thinPart = dark.slice();
+  const thickCore = dilate(erode(dark, w, h, 4), w, h, 4);
+  const { lab: dl, sizes: ds } = labelSizes(thickCore, w, h);
+  const solid = new Uint8Array(N);
+  for (let i = 0; i < N; i++) if (dark[i] && (!thickCore[i] || ds[dl[i]] < areaA * 0.025)) solid[i] = 1;
+  // 顏色交界 → 線稿（卡通沒有描邊，用顏色差異畫出五官、臉和毛的分界）
+  const edge = new Uint8Array(N);
+  const cd = (i, j) => Math.max(Math.abs(d[i * 4] - d[j * 4]), Math.abs(d[i * 4 + 1] - d[j * 4 + 1]), Math.abs(d[i * 4 + 2] - d[j * 4 + 2]));
+  for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
     const i = y * w + x;
-    if (!alpha[i]) { g[i] = 1; continue; }
-    // 邊緣（PIL FIND_EDGES：8*中心 - 周圍 8 格）
-    let e = 0;
-    if (x > 0 && y > 0 && x < w - 1 && y < h - 1) {
-      e = 8 * ac[i] - ac[i - 1] - ac[i + 1] - ac[i - w] - ac[i + w]
-        - ac[i - w - 1] - ac[i - w + 1] - ac[i + w - 1] - ac[i + w + 1];
-    }
-    if ((dark[i] && !thick[i]) || e > 70) { g[i] = 0; continue; }
-    g[i] = lightness + (1 - lightness) * Math.pow(ac[i] / 255, 0.6);
+    if (!alpha[i]) continue;
+    if ((alpha[i + 1] && cd(i, i + 1) > 45) || (alpha[i + w] && cd(i, i + w) > 45)) edge[i] = 1;
   }
-  // Floyd–Steinberg 網點
+  const lineW = Math.max(2, Math.round(Math.min(w, h) / 140)); // 線寬隨大小
+  const edgeT = dilate(edge, w, h, Math.floor(lineW / 2));
+  // 規則網點（Bayer 4×4）
+  const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
   const bw = new Uint8Array(N); // 1=黑
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x; const old = g[i]; const nv = old < 0.5 ? 0 : 1;
-    bw[i] = nv ? 0 : 1; const err = old - nv;
-    if (x + 1 < w) g[i + 1] += err * 7 / 16;
-    if (y + 1 < h) {
-      if (x > 0) g[i + w - 1] += err * 3 / 16;
-      g[i + w] += err * 5 / 16;
-      if (x + 1 < w) g[i + w + 1] += err * 1 / 16;
-    }
+    const i = y * w + x;
+    if (!alpha[i]) continue;
+    if (edgeT[i] || solid[i]) { bw[i] = 1; continue; }
+    const v = lightness + (1 - lightness) * Math.pow(ac[i] / 255, 0.6);
+    bw[i] = v < (B[(y & 3) * 4 + (x & 3)] + 0.5) / 16 ? 1 : 0;
   }
   // 畫到標籤畫布：外框（alpha 外擴）＋圖
   const out = document.createElement("canvas"); out.width = W; out.height = H;

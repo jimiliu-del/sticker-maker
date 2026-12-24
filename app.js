@@ -388,3 +388,23 @@ function alertBox(t) { setPrinterState(t); }
 refreshButtons();
 askPersist();
 loadSaved();
+
+// ---------- 提醒加到主畫面 ----------
+(function homeScreenTip() {
+  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const force = location.search.includes("a2hs");
+  const snoozed = Date.now() < +(localStorage.getItem("a2hs-snooze") || 0);
+  const box = $("#a2hs");
+  $("#a2hsClose").onclick = () => { box.hidden = true; localStorage.setItem("a2hs-snooze", Date.now() + 3 * 86400e3); };
+  // Bluefy 加到主畫面會變成用 Safari 開、不能藍牙，所以不提醒
+  if (force || (isIOS && !standalone && !canBT && !snoozed)) box.hidden = false;
+  // Android Chrome：可以直接跳出安裝視窗
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    if (standalone || snoozed) return;
+    box.hidden = false; box.querySelector("ol").hidden = true;
+    const btn = $("#a2hsInstall"); btn.hidden = false;
+    btn.onclick = async () => { e.prompt(); const r = await e.userChoice; if (r.outcome === "accepted") box.hidden = true; };
+  });
+})();

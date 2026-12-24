@@ -76,6 +76,13 @@
   #printerState { font-size:13px; color:var(--muted); text-align:center; min-height:1em; }
   ol { padding-left: 1.3em; margin: 8px 0 0; } li { margin: 4px 0; }
   .tip { font-size:14px; color:var(--muted); }
+  .a2hs { border:2px solid var(--accent); background:#fff4e6; }
+  .a2hs-head { display:flex; align-items:center; gap:8px; }
+  .a2hs-head b { flex:1; font-size:17px; }
+  .a2hs-head button { height:34px; border-radius:10px; border:1px solid var(--line); background:#fff; font-size:14px; padding:0 12px; color:var(--ink); }
+  .a2hs ol { margin-top:6px; }
+  #a2hsInstall { width:100%; height:46px; border:0; border-radius:12px; font-size:16px; font-weight:600; margin-top:6px; }
+  .shareico { display:inline-block; border:1px solid var(--muted); border-radius:4px; padding:0 4px; font-size:13px; }
 </style>
 </head>
 <body>
@@ -83,6 +90,18 @@
   <h1>🦍 貼紙機</h1>
   <p class="sub">截圖 → 自動去背 → 印成 NIIMBOT 貼紙</p>
 </header>
+
+<section class="panel a2hs" id="a2hs" hidden>
+  <div class="a2hs-head"><b>📌 先把貼紙機加到主畫面</b><button id="a2hsClose" aria-label="關閉">知道了</button></div>
+  <p class="tip">加到主畫面後，做過的貼紙比較不會被 iPhone 自動清掉，打開也像 App 一樣方便。</p>
+  <ol>
+    <li>點 Safari 的<b>分享鈕</b>（方框加向上箭頭 <span class="shareico">⎙</span>）。新版 iPhone 可能要先點右下角「<b>⋯</b>」才看得到。</li>
+    <li>往下滑，點「<b>加入主畫面</b>」。</li>
+    <li>右上角點「<b>新增</b>」，之後從主畫面的 🦍 貼紙機 圖示打開就好。</li>
+  </ol>
+  <p class="tip">注意：主畫面和 Safari 裡存的貼紙不互通，加好後請一律從主畫面打開。</p>
+  <button id="a2hsInstall" class="primary" hidden>加到主畫面</button>
+</section>
 
 <section class="panel">
   <div class="add">

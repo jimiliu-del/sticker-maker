@@ -31,8 +31,21 @@
   .set { display:grid; grid-template-columns: 6em 1fr auto; gap:10px 8px; align-items:center; margin-top:10px; }
   select, input[type=range] { width:100%; font-size:16px; }
   select { padding:8px; border-radius:10px; border:1px solid var(--line); background:#fff; }
-  #list { display:grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap:12px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:8px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap:12px; }
+  .batch { margin: 14px 0 18px; }
+  .bhead { display:flex; align-items:center; gap:8px; margin:0 2px 8px; }
+  .bcount { color:var(--muted); font-size:14px; }
+  .bhead button { height:32px; border-radius:10px; border:1px solid var(--line); background:#fff; font-size:13px; padding:0 10px; color:var(--ink); }
+  .bhead .bdel { color:#b33; }
+  .selbar { display:flex; align-items:center; gap:10px; margin:6px 2px 0; }
+  #selAll { height:40px; border-radius:12px; border:1px solid var(--accent); background:#fff; color:var(--accent); font-size:15px; font-weight:600; padding:0 14px; }
+  #selInfo { color:var(--muted); font-size:14px; }
+  .card { position:relative; background:var(--card); border:2px solid var(--line); border-radius:14px; padding:7px; }
+  .card.sel { border-color:var(--accent); background:#fff4e6; }
+  .pickwrap { position:absolute; top:10px; left:10px; width:34px; height:34px; display:flex; align-items:center; justify-content:center;
+    background:rgba(255,255,255,.9); border-radius:10px; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+  .pickwrap[hidden] { display:none; }
+  .pick { width:22px; height:22px; accent-color:var(--accent); margin:0; }
   .preview { aspect-ratio: 4/3; background:#fff; border-radius:8px; display:flex; align-items:center; justify-content:center; overflow:hidden;
     background-image: linear-gradient(45deg,#eee 25%,transparent 25%,transparent 75%,#eee 75%), linear-gradient(45deg,#eee 25%,transparent 25%,transparent 75%,#eee 75%);
     background-size: 16px 16px; background-position: 0 0, 8px 8px; }
@@ -49,6 +62,8 @@
   .edbar button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
   .row .del { font-size:13px; color:#b33; min-width:auto; padding:0 10px; }
   .sp { flex:1; }
+  .row2 button { flex:1; height:32px; }
+  .row2 .edit[hidden] { display:none; }
   #empty { color:var(--muted); text-align:center; padding:24px 0; }
   .bar { position:fixed; left:0; right:0; bottom:0; background:rgba(255,253,248,.96); border-top:1px solid var(--line);
     padding:10px 16px calc(10px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:6px; backdrop-filter: blur(8px); }
@@ -74,7 +89,7 @@
     <label class="bigbtn" for="file">📷 從相簿選圖<br>（可一次選多張）</label>
     <div class="bigbtn" id="pasteZone" contenteditable="true" inputmode="none"></div>
   </div>
-  <p class="tip">直接選卡通截圖就好：會自動去背，<b>一張圖有好幾隻角色會自動分開</b>。<br>有殘留（影子、Tidi 圖示）→ 按該張的「修圖」，點一下就擦掉。<br>背景很複雜（森林、房間）時，可改在「照片」裡<b>長按角色</b> → 拷貝 → 回來「貼上」。</p>
+  <p class="tip">做過的貼紙會自動留在這支手機裡，依日期分批；<b>勾選</b>要印的再按列印。<br>直接選卡通截圖就好：會自動去背，<b>一張圖有好幾隻角色會自動分開</b>。<br>有殘留（影子、Tidi 圖示）→ 按該張的「修圖」，點一下就擦掉。<br>背景很複雜（森林、房間）時，可改在「照片」裡<b>長按角色</b> → 拷貝 → 回來「貼上」。</p>
   <input id="file" type="file" accept="image/*" multiple>
 </section>
 
@@ -97,6 +112,7 @@
   </details>
 </section>
 
+<div class="selbar"><button id="selAll" disabled>☑ 全選</button><span id="selInfo"></span></div>
 <div id="list"></div>
 <div id="empty">還沒有圖片</div>
 
@@ -133,7 +149,7 @@
     <button id="saveBtn" class="secondary" disabled>存到相簿</button>
     <span id="btArea" hidden>
       <button id="connectBtn" class="primary">連接印表機</button>
-      <button id="printBtn" class="primary" hidden disabled>全部列印</button>
+      <button id="printBtn" class="primary" hidden disabled>列印選取</button>
     </span>
   </div>
 </div>
